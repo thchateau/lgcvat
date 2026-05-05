@@ -44,6 +44,17 @@ def update_job_status(
     resp.raise_for_status()
 
 
+def assign_job(
+    session: requests.Session, base: str, job_id: int, user_id: int, org_slug: str
+) -> None:
+    resp = session.patch(
+        f"{base}/api/jobs/{job_id}",
+        json={"assignee_id": user_id},
+        params={"org": org_slug},
+    )
+    resp.raise_for_status()
+
+
 def to_excel(df: pd.DataFrame) -> bytes:
     buf = io.BytesIO()
     df.to_excel(buf, index=False, engine="openpyxl")
@@ -107,8 +118,9 @@ if st.session_state.session is None:
                 st.error(f"Erreur de connexion : {e}")
     st.stop()
 
-session: requests.Session = st.session_state.session
-BASE:    str              = st.session_state.cvat_url
+session:      requests.Session = st.session_state.session
+BASE:         str              = st.session_state.cvat_url
+current_user: dict             = fetch_current_user(session, BASE)
 
 
 # ── Cached fetchers ────────────────────────────────────────────────────────
@@ -150,6 +162,13 @@ def fetch_job_by_id(_session: requests.Session, base: str, job_id: int) -> dict 
     resp = _session.get(f"{base}/api/jobs/{job_id}")
     if resp.status_code == 404:
         return None
+    resp.raise_for_status()
+    return resp.json()
+
+
+@st.cache_data(ttl=3600)
+def fetch_current_user(_session: requests.Session, base: str) -> dict:
+    resp = _session.get(f"{base}/api/users/self")
     resp.raise_for_status()
     return resp.json()
 
@@ -265,6 +284,7 @@ with tab_project:
                 "Assigné à":   (j["assignee"] or {}).get("username", "—"),
                 "Mis à jour":  j["updated_date"][:10],
                 "Lien":        job_web_url(BASE, j["task_id"], j["id"]),
+                "📌":           False,
             } for j in jobs]
 
             df = pd.DataFrame(rows)
@@ -275,10 +295,15 @@ with tab_project:
             filename = f"{proj_name}_{date.today().strftime('%Y%m%d')}.xlsx"
             cd.download_button(
                 "💾 Exporter Excel",
-                data=to_excel(df.drop(columns=["●", "Lien"])),
+                data=to_excel(df.drop(columns=["●", "Lien", "📌"])),
                 file_name=filename,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
+
+            if st.session_state.get("assign_success_proj"):
+                msg = st.session_state.pop("assign_success_proj")
+                st.success(msg["text"])
+                st.link_button("↗ Ouvrir dans CVAT", msg["url"])
 
             edited_df = st.data_editor(
                 df,
@@ -295,10 +320,32 @@ with tab_project:
                         width="small",
                     ),
                     "Lien": st.column_config.LinkColumn("Lien CVAT", display_text="Ouvrir ↗"),
+                    "📌": st.column_config.CheckboxColumn(
+                        "📌 S'assigner",
+                        width="small",
+                        help="Cocher pour s'assigner ce job",
+                        default=False,
+                    ),
                 },
                 disabled=["●", "Job ID", "Tâche", "State", "Images", "Frame début", "Frame fin",
                           "Assigné à", "Mis à jour", "Lien"],
             )
+
+            newly_assigned = edited_df["📌"]
+            if newly_assigned.any():
+                row = edited_df[newly_assigned].iloc[0]
+                job_id = int(row["Job ID"])
+                url = row["Lien"]
+                try:
+                    assign_job(session, BASE, job_id, current_user["id"], org["slug"])
+                    st.session_state["assign_success_proj"] = {
+                        "text": f"Job **{job_id}** assigné à **{current_user['username']}**",
+                        "url": url,
+                    }
+                    fetch_jobs_by_project.clear()
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erreur assignation job {job_id} : {e}")
 
             changed = df["Statut"] != edited_df["Statut"]
             if changed.any():
@@ -345,6 +392,7 @@ with tab_all:
             "Assigné à":  (j["assignee"] or {}).get("username", "—"),
             "Mis à jour": j["updated_date"][:10],
             "Lien":       job_web_url(BASE, j["task_id"], j["id"]),
+            "📌":          False,
         } for j in all_jobs]
 
         df_all = (
@@ -356,18 +404,48 @@ with tab_all:
         all_filename = f"tous_jobs_{org_name}_{date.today().strftime('%Y%m%d')}.xlsx"
         cd2.download_button(
             "💾 Exporter Excel",
-            data=to_excel(df_all.drop(columns=["Lien"])),
+            data=to_excel(df_all.drop(columns=["Lien", "📌"])),
             file_name=all_filename,
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
-        st.dataframe(
-            df_all.style.applymap(highlight_status, subset=["Statut"]),
+        if st.session_state.get("assign_success_all"):
+            msg = st.session_state.pop("assign_success_all")
+            st.success(msg["text"])
+            st.link_button("↗ Ouvrir dans CVAT", msg["url"])
+
+        edited_df_all = st.data_editor(
+            df_all,
             use_container_width=True,
             hide_index=True,
             height=600,
+            num_rows="fixed",
             column_config={
-                "Lien": st.column_config.LinkColumn("Lien CVAT", display_text="Ouvrir ↗")
+                "Lien": st.column_config.LinkColumn("Lien CVAT", display_text="Ouvrir ↗"),
+                "📌": st.column_config.CheckboxColumn(
+                    "📌 S'assigner",
+                    width="small",
+                    help="Cocher pour s'assigner ce job",
+                    default=False,
+                ),
             },
+            disabled=["Job ID", "Projet", "Tâche", "Statut", "State", "Images",
+                      "Assigné à", "Mis à jour", "Lien"],
         )
         st.caption(f"{len(df_all)} job(s) au total.")
+
+        newly_assigned_all = edited_df_all["📌"]
+        if newly_assigned_all.any():
+            row = edited_df_all[newly_assigned_all].iloc[0]
+            job_id = int(row["Job ID"])
+            url = row["Lien"]
+            try:
+                assign_job(session, BASE, job_id, current_user["id"], org["slug"])
+                st.session_state["assign_success_all"] = {
+                    "text": f"Job **{job_id}** assigné à **{current_user['username']}**",
+                    "url": url,
+                }
+                fetch_all_jobs.clear()
+                st.rerun()
+            except Exception as e:
+                st.error(f"Erreur assignation job {job_id} : {e}")
