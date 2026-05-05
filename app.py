@@ -118,9 +118,8 @@ if st.session_state.session is None:
                 st.error(f"Erreur de connexion : {e}")
     st.stop()
 
-session:      requests.Session = st.session_state.session
-BASE:         str              = st.session_state.cvat_url
-current_user: dict             = fetch_current_user(session, BASE)
+session: requests.Session = st.session_state.session
+BASE:    str              = st.session_state.cvat_url
 
 
 # ── Cached fetchers ────────────────────────────────────────────────────────
@@ -171,6 +170,9 @@ def fetch_current_user(_session: requests.Session, base: str) -> dict:
     resp = _session.get(f"{base}/api/users/self")
     resp.raise_for_status()
     return resp.json()
+
+
+current_user: dict = fetch_current_user(session, BASE)
 
 
 # ── Sidebar ────────────────────────────────────────────────────────────────
