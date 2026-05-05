@@ -83,7 +83,8 @@ if st.session_state.session is None:
     _, col, _ = st.columns([1, 1.5, 1])
     with col:
         with st.form("login"):
-            url_val  = st.text_input("URL CVAT", "https://app.cvat.ai")
+            #url_val  = st.text_input("URL CVAT", "https://app.cvat.ai")
+            url_val  = st.text_input("URL CVAT", "https://cvat.ncp.l2r-release.com")
             user_val = st.text_input("Identifiant")
             pass_val = st.text_input("Mot de passe", type="password")
             go = st.form_submit_button("Se connecter", use_container_width=True)
@@ -257,6 +258,7 @@ with tab_project:
                 "Job ID":      j["id"],
                 "Tâche":       j["task_name"],
                 "Statut":      j["status"],
+                "State":       j.get("state", "—"),
                 "Images":      j["frame_count"],
                 "Frame début": j["start_frame"],
                 "Frame fin":   j["stop_frame"],
@@ -294,7 +296,7 @@ with tab_project:
                     ),
                     "Lien": st.column_config.LinkColumn("Lien CVAT", display_text="Ouvrir ↗"),
                 },
-                disabled=["●", "Job ID", "Tâche", "Images", "Frame début", "Frame fin",
+                disabled=["●", "Job ID", "Tâche", "State", "Images", "Frame début", "Frame fin",
                           "Assigné à", "Mis à jour", "Lien"],
             )
 
@@ -338,6 +340,7 @@ with tab_all:
             "Projet":     j.get("project_name", "—"),
             "Tâche":      j["task_name"],
             "Statut":     j["status"],
+            "State":      j.get("state", "—"),
             "Images":     j["frame_count"],
             "Assigné à":  (j["assignee"] or {}).get("username", "—"),
             "Mis à jour": j["updated_date"][:10],
