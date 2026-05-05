@@ -52,6 +52,17 @@ def assign_job(
         json={"assignee_id": user_id},
         params={"org": org_slug},
     )
+    if resp.status_code == 403:
+        # Retry without org context — some CVAT setups are more permissive without it
+        resp = session.patch(
+            f"{base}/api/jobs/{job_id}",
+            json={"assignee_id": user_id},
+        )
+    if resp.status_code == 403:
+        raise PermissionError(
+            "Permissions insuffisantes pour assigner ce job. "
+            "Un rôle Superviseur ou Mainteneur est requis dans l'organisation CVAT."
+        )
     resp.raise_for_status()
 
 
@@ -350,6 +361,8 @@ with tab_project:
                     }
                     fetch_jobs_by_project.clear()
                     st.rerun()
+                except PermissionError as e:
+                    st.error(str(e))
                 except Exception as e:
                     st.error(f"Erreur assignation job {job_id} : {e}")
 
@@ -457,5 +470,7 @@ with tab_all:
                 }
                 fetch_all_jobs.clear()
                 st.rerun()
+            except PermissionError as e:
+                st.error(str(e))
             except Exception as e:
                 st.error(f"Erreur assignation job {job_id} : {e}")
