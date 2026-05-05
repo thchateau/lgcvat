@@ -305,7 +305,11 @@ with tab_project:
             if st.session_state.get("assign_success_proj"):
                 msg = st.session_state.pop("assign_success_proj")
                 st.success(msg["text"])
-                st.link_button("↗ Ouvrir dans CVAT", msg["url"])
+                st.components.v1.html(
+                    f'<script>window.open("{msg["url"]}", "_blank", "noopener,noreferrer");</script>',
+                    height=0,
+                )
+                st.link_button("↗ Ouvrir dans CVAT (si bloqué par le navigateur)", msg["url"])
 
             edited_df = st.data_editor(
                 df,
@@ -414,7 +418,11 @@ with tab_all:
         if st.session_state.get("assign_success_all"):
             msg = st.session_state.pop("assign_success_all")
             st.success(msg["text"])
-            st.link_button("↗ Ouvrir dans CVAT", msg["url"])
+            st.components.v1.html(
+                f'<script>window.open("{msg["url"]}", "_blank", "noopener,noreferrer");</script>',
+                height=0,
+            )
+            st.link_button("↗ Ouvrir dans CVAT (si bloqué par le navigateur)", msg["url"])
 
         edited_df_all = st.data_editor(
             df_all,
